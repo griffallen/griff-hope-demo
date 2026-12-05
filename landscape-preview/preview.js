@@ -8,6 +8,8 @@ const tools = document.createElement('button')
 const popup = document.createElement('div')
 const ghost = document.createElement('div')
 const notice = document.createElement('div')
+const mobileRound = document.createElement('div')
+mobileRound.className = 'griff-mobile-round'
 
 tools.className = 'griff-tools'
 tools.textContent = 'Game tools ▾'
@@ -29,6 +31,7 @@ let activeUnit
 let drag
 let droppedZone
 let droppedCard
+let pendingMove
 let nextSync = 0
 let nextScroll = 0
 let suppressClickUntil = 0
@@ -127,6 +130,30 @@ function placement(id, model) {
   }
 }
 
+function movementZones(model, id) {
+  if (model?.view.phase !== 'loop' || !model.myWindow || model.pending) return []
+  return model.view.actions
+    .filter(action => action.type === 'move' && action.unit === id)
+    .map(action => action.to)
+}
+
+function movement(id, model) {
+  if (model?.selection && model.selection.kind !== 'unit') return null
+  const legal = movementZones(model, id)
+  return legal.length ? { name: model.unitName(id), zones: new Set(legal) } : null
+}
+
+function finishMove(model) {
+  if (!pendingMove) return
+  const { id, zone } = pendingMove
+  if (!movementZones(model, id).includes(zone)) { pendingMove = undefined; return }
+  const selection = model.selection
+  if (selection?.kind !== 'unit' || selection.ids.length !== 1 || selection.ids[0] !== id) return
+  pendingMove = undefined
+  const target = { kind: 'zone', zone }
+  if (model.isHighlighted(target)) model.clickTarget(target)
+}
+
 function resetDrag() {
   if (drag?.moving && html.hasPointerCapture(drag.pointerId)) html.releasePointerCapture(drag.pointerId)
   drag = undefined
@@ -168,18 +195,20 @@ function scrollWhileDragging() {
 document.addEventListener('pointerdown', event => {
   if (tools.hidden || event.button !== 0 || !(event.target instanceof Element)) return
   if (drawerPinned && !drawerArea(event.target)) { drawerPinned = false; updateDrawer() }
-  if (!event.target.closest('[data-region="your-hand"], [data-hand-edge]') ||
-      event.target.closest('button[aria-label^="Inspect"], button[aria-label^="Card details"]')) return
+  const unit = event.target.closest('[data-griff-movable]')
+  const hand = event.target.closest('[data-region="your-hand"], [data-hand-edge]')
+  if ((!unit && !hand) || event.target.closest('button[aria-label^="Inspect"], button[aria-label^="Card details"]')) return
   const model = tableModel()
-  const card = model && handCard(event.target, model)
-  const allowed = card && placement(card.id, model)
+  const id = unit?.dataset.unit ?? (model && handCard(event.target, model)?.id)
+  const kind = unit ? 'move' : 'play'
+  const allowed = id && (unit ? movement(id, model) : placement(id, model))
   if (allowed) drag = {
-    id: card.id, pointerId: event.pointerId, x0: event.clientX, y0: event.clientY, allowed,
+    id, kind, pointerId: event.pointerId, x0: event.clientX, y0: event.clientY, allowed,
   }
 }, true)
 
 document.addEventListener('dragstart', event => {
-  if (drag && event.target instanceof Element && event.target.closest('[data-region="your-hand"]')) {
+  if (drag && event.target instanceof Element && event.target.closest('[data-region="your-hand"], [data-griff-movable]')) {
     event.preventDefault()
   }
 }, true)
@@ -202,19 +231,28 @@ document.addEventListener('pointermove', event => {
 
 document.addEventListener('pointerup', event => {
   if (!drag || drag.pointerId !== event.pointerId) return
-  const { id, moving } = drag
+  const { id, kind, moving } = drag
   const zone = zoneAt(event.clientX, event.clientY)
   resetDrag()
   if (!moving) return
   suppressClickUntil = performance.now() + 350
   const model = tableModel()
-  const allowed = placement(id, model)
+  const allowed = kind === 'move' ? movement(id, model) : placement(id, model)
   const destination = Number(zone?.dataset.zone)
   if (!allowed || !allowed.zones.has(destination)) {
-    if (zone) say(allowed ? 'Choose a highlighted zone.' : 'That card can’t be played right now.')
+    if (zone) say(allowed ? 'Choose a highlighted zone.' :
+      (kind === 'move' ? 'That unit can’t move right now.' : 'That card can’t be played right now.'))
     return
   }
   activeUnit = undefined
+  droppedZone = droppedCard = undefined
+  if (kind === 'move') {
+    pendingMove = { id, zone: destination }
+    model.setConfirming(null)
+    model.setSelection({ kind: 'unit', ids: [id] })
+    queueSync()
+    return
+  }
   droppedZone = allowed.unit ? { id, destination } : undefined
   droppedCard = allowed.unit ? undefined : id
   model.setConfirming(null)
@@ -245,7 +283,7 @@ document.addEventListener('click', event => {
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || tools.hidden) return
   drawerPinned = drawerHovered = false
-  activeUnit = droppedZone = undefined
+  activeUnit = droppedZone = pendingMove = undefined
   resetDrag()
   updateDrawer()
   queueSync()
@@ -305,6 +343,33 @@ function showUnitAbilities(model) {
     Math.max(26, rect.top - popup.offsetHeight - 4)) + 'px'
 }
 
+function updateRound(model) {
+  const status = find('[data-region="your-panel"]')
+  const compact = !find('[data-region="top-bar"]')
+  mobileRound.hidden = !compact
+  if (compact && status) {
+    if (status.nextElementSibling !== mobileRound) status.after(mobileRound)
+    const text = 'Round ' + model.view.round + ' · ' + model.turnPill.text
+    if (mobileRound.textContent !== text) mobileRound.textContent = text
+  }
+}
+
+function updateTurnHelp() {
+  const panel = find('[data-help-panel]')
+  const anchor = find('[data-help-contextual]')
+  if (!panel || !anchor || typeof panel.showPopover !== 'function') return
+  const rect = anchor.getBoundingClientRect()
+  if (rect.height === 0) return
+  panel.setAttribute('popover', 'manual')
+  if (!panel.matches(':popover-open')) panel.showPopover()
+  const margin = 6
+  const right = Math.max(margin, innerWidth - rect.right)
+  const top = Math.max(margin, Math.min(rect.top - panel.offsetHeight - margin,
+    innerHeight - panel.offsetHeight - margin))
+  panel.style.setProperty('--griff-help-right', right + 'px')
+  panel.style.setProperty('--griff-help-top', top + 'px')
+}
+
 function sync() {
   nextSync = 0
   const model = landscape.matches && tableModel()
@@ -312,7 +377,11 @@ function sync() {
   html.classList.toggle('griff-landscape', enabled)
   tools.hidden = !enabled
   if (!enabled) {
-    popup.hidden = notice.hidden = true
+    popup.hidden = notice.hidden = mobileRound.hidden = true
+    const panel = find('[data-help-panel][popover]')
+    if (panel?.matches(':popover-open')) panel.hidePopover()
+    panel?.removeAttribute('popover')
+    pendingMove = undefined
     drawerPinned = drawerHovered = false
     resetDrag()
     updateDrawer()
@@ -320,6 +389,12 @@ function sync() {
   }
   const nav = root.querySelector('header:has(nav)')
   html.style.setProperty('--griff-nav-height', (nav?.offsetHeight ?? 0) + 'px')
+  updateRound(model)
+  updateTurnHelp()
+  for (const unit of match().querySelectorAll('[data-unit]')) {
+    unit.toggleAttribute('data-griff-movable', !!movement(unit.dataset.unit, model))
+  }
+  finishMove(model)
   finishZoneChoice(model)
   if (droppedCard) {
     const selection = model.selection
