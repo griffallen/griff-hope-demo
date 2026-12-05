@@ -36,6 +36,7 @@ let droppedZone
 let droppedCard
 let pendingMove
 let bankTarget
+let openingBankSent = false
 let nextSync = 0
 let nextScroll = 0
 let suppressClickUntil = 0
@@ -154,6 +155,21 @@ function handDropOptions(id, model) {
     zones: new Set(),
     ...play,
     bank,
+  }
+}
+
+function finishOpeningBank(model) {
+  const ready = model?.view.phase === 'setup' && model.myWindow && !model.pending
+    && model.setupN > 0 && model.setupPicks.length === model.setupN
+  if (!ready) {
+    openingBankSent = false
+    return
+  }
+  const { rules, mulligans } = model.view
+  const owed = rules.mulliganStyle === 'london' ? mulligans[model.seat] * rules.mulliganPenalty : 0
+  if (!openingBankSent && model.setupBottoms.length === owed) {
+    openingBankSent = true
+    model.trySetupBank()
   }
 }
 
@@ -493,6 +509,7 @@ function sync() {
     panel?.removeAttribute('popover')
     pendingMove = undefined
     updateBankTarget(null)
+    finishOpeningBank(null)
     drawerPinned = drawerHovered = false
     resetDrag()
     updateDrawer()
@@ -502,6 +519,7 @@ function sync() {
   html.style.setProperty('--griff-nav-height', (nav?.offsetHeight ?? 0) + 'px')
   updateRound(model)
   updateBankTarget(model)
+  finishOpeningBank(model)
   updateTurnHelp()
   for (const unit of match().querySelectorAll('[data-unit]')) {
     unit.toggleAttribute('data-griff-movable', !!movement(unit.dataset.unit, model))

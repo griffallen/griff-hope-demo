@@ -297,3 +297,7 @@
     font-size: 12px;
   }
 }
+
+@media (orientation: landscape) {
+  html.griff-landscape [data-selection="setup"] [data-act="setupBank"] { display: none; }
+}
