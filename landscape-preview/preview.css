@@ -200,3 +200,57 @@
   html.griff-landscape [data-zone-units] > * { zoom: 0.68; }
   html.griff-landscape [data-region="your-hand"] > * { zoom: 0.75; }
 }
+
+@media (orientation: landscape) {
+  html.griff-landscape [data-region="center"] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
+    grid-auto-rows: max-content;
+    align-content: start;
+  }
+  html.griff-landscape [data-region="center"] :has(> [data-region="your-hand-row"]) {
+    display: contents;
+  }
+  html.griff-landscape :is([data-zone], [data-region="their-panel"], [data-region="your-panel"]),
+  html.griff-landscape :has(> [data-region="your-hand-row"]) > :not([data-region="control-strip"], [data-region="mobile-dock"]) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  html.griff-landscape :is([data-region="control-strip"], [data-region="mobile-dock"]) {
+    order: -21;
+    grid-column: 1;
+    grid-row: auto;
+    min-width: 0;
+  }
+  html.griff-landscape :is([data-region="top-bar"], .griff-mobile-round) {
+    grid-column: 2;
+    grid-row: auto;
+    text-align: right;
+    justify-self: end;
+    z-index: 40;
+  }
+  html.griff-landscape .griff-mobile-round { align-self: start; }
+  html.griff-landscape [data-region="top-bar"]:has([data-help-panel]) { z-index: 60; }
+  html.griff-landscape.griff-unit-popup-open :is([data-selection="unit"], [data-selection="foundation"]) :is(
+    [data-act="build"], [data-act="build-workers"], [data-build-stepper]
+  ) { display: none; }
+  html.griff-landscape.griff-worker-popup-open [data-table] [data-selection="workers"] { display: none; }
+}
+@media (orientation: landscape) and (min-width: 1024px) {
+  html.griff-landscape [data-region="control-strip"] { min-height: 60px; }
+  html.griff-landscape [data-region="control-strip"]:not([data-strip="closed"]) { width: 100%; }
+  html.griff-landscape [data-region="top-bar"] { width: 100%; align-self: stretch; }
+}
+.griff-unit-popup {
+  max-width: calc(100vw - 12px);
+  max-height: calc(100dvh - 32px);
+  flex-wrap: wrap;
+  overflow: auto;
+}
+.griff-unit-popup--workers {
+  width: min(365px, calc(100vw - 12px));
+  padding: 8px;
+}
+.griff-unit-popup [data-build-stepper] { padding: 0 4px; }
+.griff-unit-popup button[aria-pressed="true"] { background: #66552d; outline: 1px solid #e6cb85; }
+.griff-unit-popup button:disabled { opacity: .45; }

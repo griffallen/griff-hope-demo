@@ -273,9 +273,10 @@ document.addEventListener('click', event => {
     event.stopImmediatePropagation()
     return
   }
-  if (popup.contains(event.target)) return
+  if (popup.contains(event.target) || !event.isTrusted) return
   const unit = event.target.closest('[data-unit]')
-  activeUnit = unit?.dataset.unit
+  const foundation = event.target.closest('[data-foundation]')
+  activeUnit = unit?.dataset.unit ?? foundation?.dataset.foundation
   if (!unit && event.target.closest('[data-region="your-hand"], [data-hand-edge]')) droppedZone = undefined
   queueSync()
 }, true)
@@ -302,41 +303,73 @@ function finishZoneChoice(model) {
   }
 }
 
-function showUnitAbilities(model) {
-  const selection = model?.selection
-  const anchor = activeUnit && find('[data-unit="' + CSS.escape(activeUnit) + '"]')
-  const abilities = (selection?.kind === 'unit' && selection.ids.includes(activeUnit) && anchor)
-    ? [...match().querySelectorAll('[data-selection="unit"] :is([data-act="activate"], [data-act="volley"])')]
-        .filter(button => !button.disabled)
-    : []
-  const rect = anchor?.getBoundingClientRect()
-  const visible = rect && rect.bottom > 25 && rect.top < innerHeight - 25
-  if (!abilities.length || !visible) {
-    popup.hidden = true
-    html.classList.remove('griff-unit-popup-open')
-    return
-  }
-  const unique = [...new Map(abilities.map(button => [button.textContent, button])).values()]
-  const label = unique.map(button => button.textContent.trim()).join('|')
-  if (label !== popup.dataset.actions) {
-    popup.dataset.actions = label
-    popup.replaceChildren(...unique.map(button => {
-      const option = document.createElement('button')
-      option.type = 'button'
-      option.textContent = button.textContent
-      option.dataset.ability = button.dataset.act
-      option.addEventListener('click', () => {
-        const source = [...match().querySelectorAll('[data-selection="unit"] :is([data-act="activate"], [data-act="volley"])')]
-          .find(candidate => !candidate.disabled && candidate.textContent === option.textContent)
-        source?.click()
-        activeUnit = undefined
+function selectionPanel(kind) {
+  const panels = [...match().querySelectorAll('[data-selection="' + kind + '"]')]
+  return panels.find(panel => panel.getClientRects().length) ?? panels[0]
+}
+
+const abilityControls = '[data-build-stepper], button[data-act="activate"], button[data-act="volley"], button[data-act="build"], button[data-act="build-workers"]'
+
+function popupControls(kind, workers) {
+  const panel = selectionPanel(kind)
+  return workers ? (panel ? [panel] : []) : [...(panel?.querySelectorAll(abilityControls) ?? [])]
+}
+
+function copyControls(controls, kind, workers) {
+  const focused = [...popup.querySelectorAll('button')].indexOf(document.activeElement)
+  const copies = controls.map((control, index) => {
+    const copy = control.cloneNode(true)
+    const current = () => popupControls(kind, workers)[index]
+    if (copy.matches('button')) {
+      copy.type = 'button'
+      copy.dataset.ability = copy.dataset.act
+      copy.addEventListener('click', () => {
+        current()?.click()
         queueSync()
       })
-      return option
-    }))
+    } else {
+      for (const [buttonIndex, button] of [...copy.querySelectorAll('button')].entries()) {
+        button.type = 'button'
+        if (button.hasAttribute('data-worker')) {
+          button.setAttribute('aria-pressed', String(button.classList.contains('btn-primary')))
+        }
+        button.addEventListener('click', () => {
+          current()?.querySelectorAll('button')[buttonIndex]?.click()
+          queueSync()
+        })
+      }
+    }
+    return copy
+  })
+  popup.replaceChildren(...copies)
+  if (focused >= 0) popup.querySelectorAll('button')[focused]?.focus({ preventScroll: true })
+}
+
+function showUnitAbilities(model) {
+  const selection = model?.selection
+  const workers = selection?.kind === 'workers' && selection.via.build === activeUnit
+  const selected = workers || (selection?.kind === 'unit' && selection.ids.includes(activeUnit))
+    || (selection?.kind === 'foundation' && selection.id === activeUnit)
+  const id = activeUnit && CSS.escape(activeUnit)
+  const anchor = id && find('[data-unit="' + id + '"], [data-foundation="' + id + '"]')
+  const rect = anchor?.getBoundingClientRect()
+  const visible = rect && rect.bottom > 25 && rect.top < innerHeight - 25
+  const controls = selected && visible ? popupControls(selection.kind, workers) : []
+  if (!controls.length) {
+    popup.hidden = true
+    html.classList.remove('griff-unit-popup-open', 'griff-worker-popup-open')
+    return
+  }
+  const signature = selection.kind + controls.map(control => control.outerHTML).join('|')
+  if (popup.dataset.actions !== signature) {
+    popup.dataset.actions = signature
+    copyControls(controls, selection.kind, workers)
   }
   popup.hidden = false
-  html.classList.add('griff-unit-popup-open')
+  popup.classList.toggle('griff-unit-popup--workers', workers)
+  popup.setAttribute('aria-label', workers ? 'Choose Workers for Build' : 'Unit abilities')
+  html.classList.toggle('griff-worker-popup-open', workers)
+  html.classList.toggle('griff-unit-popup-open', !workers)
   popup.style.left = Math.max(6, Math.min(rect.left, innerWidth - popup.offsetWidth - 6)) + 'px'
   const below = rect.bottom + 4
   popup.style.top = (below + popup.offsetHeight < innerHeight ? below :
