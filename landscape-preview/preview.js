@@ -8,6 +8,9 @@ const tools = document.createElement('button')
 const popup = document.createElement('div')
 const ghost = document.createElement('div')
 const notice = document.createElement('div')
+const bankSlot = document.createElement('div')
+bankSlot.className = 'griff-bank-slot'
+bankSlot.hidden = true
 const mobileRound = document.createElement('div')
 mobileRound.className = 'griff-mobile-round'
 
@@ -32,6 +35,7 @@ let drag
 let droppedZone
 let droppedCard
 let pendingMove
+let bankTarget
 let nextSync = 0
 let nextScroll = 0
 let suppressClickUntil = 0
@@ -130,6 +134,60 @@ function placement(id, model) {
   }
 }
 
+function canStageBank(model) {
+  return model.view.phase === 'setup' && model.setupPicks.length < model.setupN
+}
+
+function bankOption(id, model) {
+  if (!model?.myWindow || model.pending || !model.view.hand.some(card => card.id === id)) return null
+  if (canStageBank(model) && !model.setupPicks.includes(id)) return { staged: true }
+  const action = model.resourceActionFor(id)
+  return action ? { action } : null
+}
+
+function handDropOptions(id, model) {
+  const play = placement(id, model)
+  const bank = bankOption(id, model)
+  if (!play && !bank) return null
+  return {
+    name: model.view.cardSet[model.view.cardOf[id]]?.name ?? 'Card',
+    zones: new Set(),
+    ...play,
+    bank,
+  }
+}
+
+function updateBankTarget(model) {
+  let nextTarget
+  if (model?.myWindow && !model.pending
+      && (model.view.phase === 'setup' || model.view.actions.some(action => action.type === 'resource'))) {
+    const desktop = !!find('[data-region="top-bar"]')
+    nextTarget = find(desktop ? '[data-region="control-strip"]' : '[data-region="mobile-dock"]')
+    if (!nextTarget) {
+      const status = find('[data-region="your-panel"]')
+      if (status) {
+        if (bankSlot.parentElement !== status.parentElement) status.after(bankSlot)
+        nextTarget = bankSlot
+      }
+    }
+  }
+  if (bankTarget !== nextTarget) {
+    bankTarget?.removeAttribute('data-griff-bank-target')
+    bankTarget?.classList.remove('griff-bank-ready', 'griff-bank-over')
+    bankTarget = nextTarget
+    bankTarget?.setAttribute('data-griff-bank-target', '')
+  }
+  bankSlot.hidden = nextTarget !== bankSlot
+  if (model?.view.phase === 'setup' && bankTarget) {
+    const clear = [...bankTarget.querySelectorAll('[data-selection="setup"] button')]
+      .find(button => button.textContent.trim() === 'Clear')
+    if (clear) {
+      clear.setAttribute('data-griff-bank-cancel', '')
+      clear.setAttribute('aria-label', 'Cancel banks')
+    }
+  }
+}
+
 function movementZones(model, id) {
   if (model?.view.phase !== 'loop' || !model.myWindow || model.pending) return []
   return model.view.actions
@@ -160,6 +218,7 @@ function resetDrag() {
   cancelAnimationFrame(nextScroll)
   nextScroll = 0
   ghost.hidden = true
+  bankTarget?.classList.remove('griff-bank-ready', 'griff-bank-over')
   for (const zone of zones()) zone.classList.remove('griff-drop-zone', 'griff-over-zone')
 }
 
@@ -171,6 +230,9 @@ function paintDrag() {
   if (!drag?.moving) return
   const { x, y, allowed } = drag
   const over = zoneAt(x, y)
+  bankTarget?.classList.toggle('griff-bank-ready', !!allowed.bank)
+  bankTarget?.classList.toggle('griff-bank-over',
+    !!allowed.bank && bankTarget.contains(document.elementFromPoint(x, y)))
   for (const zone of zones()) {
     const legal = allowed.zones.has(Number(zone.dataset.zone))
     zone.classList.toggle('griff-drop-zone', legal)
@@ -201,7 +263,7 @@ document.addEventListener('pointerdown', event => {
   const model = tableModel()
   const id = unit?.dataset.unit ?? (model && handCard(event.target, model)?.id)
   const kind = unit ? 'move' : 'play'
-  const allowed = id && (unit ? movement(id, model) : placement(id, model))
+  const allowed = id && (unit ? movement(id, model) : handDropOptions(id, model))
   if (allowed) drag = {
     id, kind, pointerId: event.pointerId, x0: event.clientX, y0: event.clientY, allowed,
   }
@@ -233,10 +295,25 @@ document.addEventListener('pointerup', event => {
   if (!drag || drag.pointerId !== event.pointerId) return
   const { id, kind, moving } = drag
   const zone = zoneAt(event.clientX, event.clientY)
+  const banking = bankTarget?.contains(document.elementFromPoint(event.clientX, event.clientY))
   resetDrag()
   if (!moving) return
   suppressClickUntil = performance.now() + 350
   const model = tableModel()
+  if (kind === 'play' && banking) {
+    const bank = bankOption(id, model)
+    if (!bank) return
+    activeUnit = droppedZone = droppedCard = undefined
+    model.setConfirming(null)
+    if (bank.staged) {
+      model.setSetupPicks(picks => picks.includes(id) || picks.length >= model.setupN ? picks : [...picks, id])
+      model.setHandExpanded(true)
+    } else {
+      model.apply(bank.action, model.seat)
+    }
+    queueSync()
+    return
+  }
   const allowed = kind === 'move' ? movement(id, model) : placement(id, model)
   const destination = Number(zone?.dataset.zone)
   if (!allowed || !allowed.zones.has(destination)) {
@@ -267,7 +344,7 @@ document.addEventListener('pointercancel', event => {
 document.addEventListener('click', event => {
   if (tools.hidden || !(event.target instanceof Element)) return
   if (performance.now() < suppressClickUntil && event.isTrusted &&
-      !event.target.closest('.griff-tools, .griff-unit-popup')) {
+      (event.target === html || event.target.closest('[data-zone], [data-region="your-hand"], [data-hand-edge]'))) {
     suppressClickUntil = 0
     event.preventDefault()
     event.stopImmediatePropagation()
@@ -415,6 +492,7 @@ function sync() {
     if (panel?.matches(':popover-open')) panel.hidePopover()
     panel?.removeAttribute('popover')
     pendingMove = undefined
+    updateBankTarget(null)
     drawerPinned = drawerHovered = false
     resetDrag()
     updateDrawer()
@@ -423,6 +501,7 @@ function sync() {
   const nav = root.querySelector('header:has(nav)')
   html.style.setProperty('--griff-nav-height', (nav?.offsetHeight ?? 0) + 'px')
   updateRound(model)
+  updateBankTarget(model)
   updateTurnHelp()
   for (const unit of match().querySelectorAll('[data-unit]')) {
     unit.toggleAttribute('data-griff-movable', !!movement(unit.dataset.unit, model))

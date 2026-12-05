@@ -254,3 +254,46 @@
 .griff-unit-popup [data-build-stepper] { padding: 0 4px; }
 .griff-unit-popup button[aria-pressed="true"] { background: #66552d; outline: 1px solid #e6cb85; }
 .griff-unit-popup button:disabled { opacity: .45; }
+
+@media (orientation: landscape) {
+  html.griff-landscape [data-griff-bank-target] {
+    position: relative;
+    min-height: 36px;
+  }
+  html.griff-landscape [data-griff-bank-target]::before {
+    content: 'Drop here to bank';
+    position: absolute;
+    inset: 3px 6px auto;
+    color: #f4dfab;
+    font: 600 11px/1.3 system-ui, sans-serif;
+    letter-spacing: .04em;
+    pointer-events: none;
+  }
+  html.griff-landscape [data-region="control-strip"][data-griff-bank-target] {
+    width: 100%;
+    min-height: 76px;
+  }
+  html.griff-landscape [data-region="control-strip"][data-griff-bank-target] > :first-child {
+    top: 17px;
+  }
+  html.griff-landscape [data-region="mobile-dock"][data-griff-bank-target] { padding-top: 19px; }
+  html.griff-landscape .griff-bank-slot {
+    order: -21;
+    grid-column: 1;
+    align-self: stretch;
+    border: 1px solid rgb(207 228 231 / 26%);
+    border-radius: 7px;
+    background: var(--table-panel);
+  }
+  html.griff-landscape .griff-bank-slot[hidden] { display: none; }
+  html.griff-landscape .griff-bank-ready { box-shadow: inset 0 0 0 2px #e6cb85; }
+  html.griff-landscape .griff-bank-over {
+    box-shadow: inset 0 0 0 3px #fff1b8;
+    background: #283733;
+  }
+  html.griff-landscape [data-griff-bank-cancel] { font-size: 0 !important; }
+  html.griff-landscape [data-griff-bank-cancel]::after {
+    content: 'Cancel banks';
+    font-size: 12px;
+  }
+}
