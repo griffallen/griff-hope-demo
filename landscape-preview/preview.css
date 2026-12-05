@@ -252,8 +252,8 @@
   padding: 8px;
 }
 .griff-unit-popup [data-build-stepper] { padding: 0 4px; }
-.griff-unit-popup button[aria-pressed="true"] { background: #66552d; outline: 1px solid #e6cb85; }
-.griff-unit-popup button:disabled { opacity: .45; }
+.griff-unit-popup:not(.griff-unit-popup--workers) button[aria-pressed="true"] { background: #66552d; outline: 1px solid #e6cb85; }
+.griff-unit-popup:not(.griff-unit-popup--workers) button:disabled { opacity: .45; }
 
 @media (orientation: landscape) {
   html.griff-landscape [data-griff-bank-target] {

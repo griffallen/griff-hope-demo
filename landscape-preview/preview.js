@@ -1,4 +1,4 @@
-// Griff-only playtest adapter for production demo build 32b0eb2.
+// Griff-only playtest adapter for the production demo.
 // It delegates actions to the existing table model and falls back to the
 // regular table if a newer deployment replaces the model's component contract.
 const root = document.getElementById('root')
@@ -423,9 +423,6 @@ function copyControls(controls, kind, workers) {
     } else {
       for (const [buttonIndex, button] of [...copy.querySelectorAll('button')].entries()) {
         button.type = 'button'
-        if (button.hasAttribute('data-worker')) {
-          button.setAttribute('aria-pressed', String(button.classList.contains('btn-primary')))
-        }
         button.addEventListener('click', () => {
           current()?.querySelectorAll('button')[buttonIndex]?.click()
           queueSync()
